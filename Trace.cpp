@@ -46,7 +46,7 @@ void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, uint32_t per
   // Read the index from EEPROM
   eepromRead (eepromAddr, (uint8_t*)&this->index, sizeof(this->index));
 
-  if (this->index > bufSize) this->index = 0;
+  if (this->index >= bufSize) this->index = 0;
 
 }
 
