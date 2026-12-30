@@ -2,4 +2,5 @@
 *.tmp
 *.swp
 build-*
+test/build
 private
