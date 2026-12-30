@@ -200,20 +200,19 @@ void TraceClass::printTime (uint16_t wraps, uint8_t stamp, bool wrapsKnown) {
   }
 
   if (wrapsKnown) {
-    snprintf (printBuffer, sizeof(printBuffer), "%3u", (uint16_t)(sec / 86400));
-    Serial.print (printBuffer);
+    uint16_t days = sec / 86400;
+    if (days < 100) Serial.print (' ');
+    if (days < 10)  Serial.print (' ');
+    Serial.print (days, DEC);
   }
   else {
     Serial.print (F("  -"));
   }
 
-  snprintf (printBuffer, sizeof(printBuffer), "d %02u:%02u", (uint16_t)(sec / 3600 % 24), (uint16_t)(sec / 60 % 60));
-  Serial.print (printBuffer);
-
-  if (periodMs < TRACE_1MIN) {
-    snprintf (printBuffer, sizeof(printBuffer), ":%02u", (uint16_t)(sec % 60));
-    Serial.print (printBuffer);
-  }
+  Serial.print ('d');
+  print2Digits (' ', sec / 3600 % 24);
+  print2Digits (':', sec / 60 % 60);
+  if (periodMs < TRACE_1MIN) print2Digits (':', sec % 60);
 
   if (periodMs < TRACE_1S) {
     Serial.print ('.');
@@ -221,6 +220,16 @@ void TraceClass::printTime (uint16_t wraps, uint8_t stamp, bool wrapsKnown) {
   }
 
   Serial.print (F("  "));
+}
+
+
+/*
+ * Print a prefix character and a value from 0 to 99 with two digits
+ */
+void TraceClass::print2Digits (char prefix, uint8_t value) {
+  Serial.print (prefix);
+  Serial.print ((char)('0' + value / 10));
+  Serial.print ((char)('0' + value % 10));
 }
 
 

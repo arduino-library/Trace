@@ -144,6 +144,7 @@ class TraceClass {
   private:
     void writeEntry (char message, uint16_t value);
     void printTime (uint16_t wraps, uint8_t stamp, bool wrapsKnown);
+    void print2Digits (char prefix, uint8_t value);
     void eepromWrite (uint16_t addr, uint8_t *buf, uint16_t bufSize);
     void eepromRead (uint16_t addr, uint8_t *buf, uint16_t bufSize);
     const char **msgList  = nullptr;
