@@ -37,9 +37,28 @@
  * Trace message layout
  */
 struct TraceMsg_t {
-  uint8_t  stamp;
+  uint8_t  stamp;    // Timestamp, wraps around after 256 periods
   char     message;
   uint16_t value;
+};
+
+
+/*
+ * Reserved message codes, not to be used by the application
+ */
+#define TRACE_MSG_WRAP   ((char)0xFE)  // Service entry: the value is the wrap-around count of the timestamp
+#define TRACE_MSG_EMPTY  ((char)0xFF)  // Erased EEPROM
+
+
+/*
+ * Timestamp resolution, the values are the period in ms
+ * The timestamp and its 16 bit wrap-around count limit the time range
+ */
+enum TracePeriod_t : uint32_t {
+  TRACE_100MS = 100,    // Range:  19 days,  printed as 0d 00:00:00.0
+  TRACE_1S    = 1000,   // Range: 194 days,  printed as 0d 00:00:00
+  TRACE_10S   = 10000,  // Range:   5 years, printed as 0d 00:00:00
+  TRACE_1MIN  = 60000   // Range:  32 years, printed as 0d 00:00
 };
 
 
@@ -56,7 +75,7 @@ class TraceClass {
      * Parameters:
      *   eepromAddr  : start address in EEPROM
      *   bufSize     : trace buffer size
-     *   periodMs    : time duration in ms for incrementing the timestamp
+     *   period      : timestamp resolution, also selects the printed time format
      *   msgList     : trace message string lookup table
      *   msgListSize : size of the trace message string lookup table
      *   callback    : optional callback function for executing time critical tasks during trace dump
@@ -64,7 +83,7 @@ class TraceClass {
     void initialize (
         uint16_t eepromAddr,
         uint16_t bufSize,
-        uint32_t periodMs,
+        TracePeriod_t period,
         const char **msgList = nullptr,
         const size_t msgListSize = 0,
         void(*callback)(void) = nullptr
@@ -97,6 +116,9 @@ class TraceClass {
 
     /*
      * Write a new trace message to EEPROM
+     * If the timestamp has wrapped around since the previous message, or if this is the
+     * first message after a power-up or a reset, then a service entry with the
+     * wrap-around count is written first. Nothing is written without a message.
      * Parameters:
      *   message : user-readable ascii character identifying the trace message
      *   value   : integer value
@@ -105,23 +127,30 @@ class TraceClass {
 
     /*
      * Dump the accumulated trace buffer
+     * Every message is printed with the time since power-up or since the last reset,
+     * followed by the current time. The time of the oldest messages is printed as dashes
+     * if their service entry has already been overwritten.
      */
      void dump (void);
 
 
 
   private:
+    void writeEntry (char message, uint16_t value);
+    void printTime (uint16_t wraps, uint8_t stamp, bool valid);
     void eepromWrite (uint16_t addr, uint8_t *buf, uint16_t bufSize);
     void eepromRead (uint16_t addr, uint8_t *buf, uint16_t bufSize);
     const char **msgList  = nullptr;
     void(*callback)(void) = nullptr;
-    uint32_t periodMs    = 1;
+    uint32_t periodMs    = TRACE_1S;
     uint32_t stampTs     = 0;
     uint32_t printDelay  = 0;
     uint16_t eepromAddr  = 0;
     uint16_t bufSize     = 0;
     uint16_t index       = 0;
     size_t msgListSize   = 0;
+    uint16_t wraps       = 0;      // Wrap-around count of the timestamp
+    uint16_t loggedWraps = 0xFFFF; // Wrap-around count of the last service entry, 0xFFFF: none since power-up or reset
     uint8_t  stamp       = 0;
     bool     active      = true;
     char printBuffer[TRACE_PRINTF_BUF_SIZE];

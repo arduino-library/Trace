@@ -32,13 +32,13 @@
 
 
 
-void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, uint32_t periodMs, const char **msgList, const size_t msgListSize, void(*callback)(void)) {
+void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_t period, const char **msgList, const size_t msgListSize, void(*callback)(void)) {
 
   assert (eepromAddr + sizeof(this->index) + sizeof(TraceMsg_t) * bufSize <= EEPROM.length());
 
   this->eepromAddr  = eepromAddr;
   this->bufSize     = bufSize;
-  this->periodMs    = periodMs;
+  this->periodMs    = period;
   this->msgList     = msgList;
   this->msgListSize = msgListSize;
   this->callback    = callback;
@@ -55,8 +55,9 @@ void TraceClass::loopHandler (void) {
 
   if (!active) return;
 
-  if (millis () - stampTs >= periodMs) {
+  while (millis () - stampTs >= periodMs) {
     stamp++;
+    if (stamp == 0) wraps++;
     stampTs += periodMs;
   }
 }
@@ -75,15 +76,32 @@ void TraceClass::stop (void) {
 
 
 void TraceClass::reset (void) {
-  stamp = 0;
+  stamp       = 0;
+  wraps       = 0;
+  loggedWraps = 0xFFFF;
   stop ();
 }
 
 
 void TraceClass::log (char message, uint16_t value) {
-  TraceMsg_t msg;
   if (!active) return;
   if (bufSize == 0) return;
+
+  // Service entry, only if the wrap-around count is new for the reader of the trace buffer
+  if (wraps != loggedWraps) {
+    writeEntry (TRACE_MSG_WRAP, wraps);
+    loggedWraps = wraps;
+  }
+
+  writeEntry (message, value);
+}
+
+
+/*
+ * Append an entry to the circular buffer
+ */
+void TraceClass::writeEntry (char message, uint16_t value) {
+  TraceMsg_t msg;
 
   msg.stamp   = stamp;
   msg.message = message;
@@ -103,30 +121,34 @@ void TraceClass::log (char message, uint16_t value) {
 
 void TraceClass::dump (void) {
   uint16_t i, idx;
+  uint16_t msgWraps = 0;      // Wrap-around count that applies to the current message
+  bool     valid    = false;  // msgWraps is known
   TraceMsg_t msg;
 
   if (bufSize == 0) return;
 
-  // Read the index from EEPROM
-  eepromRead (eepromAddr, (uint8_t*)&idx, sizeof(idx));
+  // The oldest entry is the next one to be overwritten
+  idx = index;
 
   for (i = 0; i < bufSize; i++) {
     // Read the trace message from EEPROM
     eepromRead (eepromAddr + sizeof(index) + idx * sizeof(TraceMsg_t), (uint8_t *)&msg, sizeof(TraceMsg_t));
 
-    if (msg.stamp < 10)    Serial.print (' ');
-    if (msg.stamp < 100)   Serial.print (' ');
-
-    if (msgList == nullptr) {
-      Serial.print (msg.stamp, DEC);
-      Serial.print (": ");
+    if (msg.message == TRACE_MSG_WRAP) {
+      msgWraps = msg.value;
+      valid    = true;
+    }
+    else if (msg.message == TRACE_MSG_EMPTY) {
+      // Never written
+    }
+    else if (msgList == nullptr) {
+      printTime (msgWraps, msg.stamp, valid);
       Serial.print   (msg.message);
       Serial.print   (' ');
       Serial.println (msg.value, DEC);
     }
     else if ((size_t)msg.message < msgListSize) {
-      Serial.print (msg.stamp, DEC);
-      Serial.print (": ");
+      printTime (msgWraps, msg.stamp, valid);
       snprintf(printBuffer, sizeof(printBuffer), msgList[(size_t)msg.message], msg.value);
       Serial.println (printBuffer);
     }
@@ -135,10 +157,58 @@ void TraceClass::dump (void) {
 
     if (callback != nullptr) callback();
   }
-  if (stamp < 10)  Serial.print (' ');
-  if (stamp < 100) Serial.print (' ');
-  Serial.println (stamp, DEC);
+
+  // Current time, catch up with the time spent printing
+  loopHandler ();
+  printTime (wraps, stamp, true);
+  Serial.println (F("now"));
   Serial.println ();
+}
+
+
+/*
+ * Print the time of a message as days, hours, minutes and, depending on the
+ * resolution, seconds and tenths of a second. Prints dashes if it is not valid.
+ */
+void TraceClass::printTime (uint16_t wraps, uint8_t stamp, bool valid) {
+  uint32_t ticks = ((uint32_t)wraps << 8) | stamp;
+  uint32_t sec;
+  uint8_t  tenths = 0;
+
+  if (periodMs < 1000) {
+    sec    = ticks / (1000 / periodMs);
+    tenths = ticks % (1000 / periodMs) * periodMs / 100;
+  }
+  else {
+    sec = ticks * (periodMs / 1000);
+  }
+
+  if (valid) {
+    snprintf (printBuffer, sizeof(printBuffer), "%3ud %02u:%02u", (uint16_t)(sec / 86400),
+              (uint16_t)(sec / 3600 % 24), (uint16_t)(sec / 60 % 60));
+    Serial.print (printBuffer);
+  }
+  else {
+    Serial.print (F("  -d --:--"));
+  }
+
+  if (periodMs < TRACE_1MIN) {
+    if (valid) {
+      snprintf (printBuffer, sizeof(printBuffer), ":%02u", (uint16_t)(sec % 60));
+      Serial.print (printBuffer);
+    }
+    else {
+      Serial.print (F(":--"));
+    }
+  }
+
+  if (periodMs < 1000) {
+    Serial.print ('.');
+    if (valid) Serial.print (tenths, DEC);
+    else       Serial.print ('-');
+  }
+
+  Serial.print (F("  "));
 }
 
 
