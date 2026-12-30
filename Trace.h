@@ -51,6 +51,12 @@ struct TraceMsg_t {
 
 
 /*
+ * Reserved wrap-around count: no count available, same as an erased EEPROM
+ */
+#define TRACE_WRAPS_NONE  0xFFFF
+
+
+/*
  * Timestamp resolution, the values are the period in ms
  * The timestamp and its 16 bit wrap-around count limit the time range
  */
@@ -74,7 +80,7 @@ class TraceClass {
      * Prerequisite: Serial.begin() must be called first
      * Parameters:
      *   eepromAddr  : start address in EEPROM
-     *   bufSize     : trace buffer size
+     *   bufSize     : trace buffer size in messages, occupies 4 * bufSize + 4 bytes in EEPROM
      *   period      : timestamp resolution, also selects the printed time format
      *   msgList     : trace message string lookup table
      *   msgListSize : size of the trace message string lookup table
@@ -128,8 +134,8 @@ class TraceClass {
     /*
      * Dump the accumulated trace buffer
      * Every message is printed with the time since power-up or since the last reset,
-     * followed by the current time. The time of the oldest messages is printed as dashes
-     * if their service entry has already been overwritten.
+     * followed by the current time. For messages written by an older version of the library
+     * only the time since the last wrap-around is known: the days are printed as a dash.
      */
      void dump (void);
 
@@ -137,7 +143,7 @@ class TraceClass {
 
   private:
     void writeEntry (char message, uint16_t value);
-    void printTime (uint16_t wraps, uint8_t stamp, bool valid);
+    void printTime (uint16_t wraps, uint8_t stamp, bool wrapsKnown);
     void eepromWrite (uint16_t addr, uint8_t *buf, uint16_t bufSize);
     void eepromRead (uint16_t addr, uint8_t *buf, uint16_t bufSize);
     const char **msgList  = nullptr;
@@ -150,7 +156,7 @@ class TraceClass {
     uint16_t index       = 0;
     size_t msgListSize   = 0;
     uint16_t wraps       = 0;      // Wrap-around count of the timestamp
-    uint16_t loggedWraps = 0xFFFF; // Wrap-around count of the last service entry, 0xFFFF: none since power-up or reset
+    uint16_t loggedWraps = TRACE_WRAPS_NONE;  // Wrap-around count of the last service entry since power-up or reset
     uint8_t  stamp       = 0;
     bool     active      = true;
     char printBuffer[TRACE_PRINTF_BUF_SIZE];

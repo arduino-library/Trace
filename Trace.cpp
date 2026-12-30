@@ -34,7 +34,7 @@
 
 void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_t period, const char **msgList, const size_t msgListSize, void(*callback)(void)) {
 
-  assert (eepromAddr + sizeof(this->index) + sizeof(TraceMsg_t) * bufSize <= EEPROM.length());
+  assert (eepromAddr + sizeof(this->index) + sizeof(TraceMsg_t) * bufSize + sizeof(uint16_t) <= EEPROM.length());
 
   this->eepromAddr  = eepromAddr;
   this->bufSize     = bufSize;
@@ -78,7 +78,7 @@ void TraceClass::stop (void) {
 void TraceClass::reset (void) {
   stamp       = 0;
   wraps       = 0;
-  loggedWraps = 0xFFFF;
+  loggedWraps = TRACE_WRAPS_NONE;
   stop ();
 }
 
@@ -94,38 +94,51 @@ void TraceClass::log (char message, uint16_t value) {
   }
 
   writeEntry (message, value);
+
+  // Save the index to EEPROM, only once for both entries
+  eepromWrite (eepromAddr, (uint8_t*)&index, sizeof(index));
 }
 
 
 /*
- * Append an entry to the circular buffer
+ * Append an entry to the circular buffer and advance the index, without saving the index
  */
 void TraceClass::writeEntry (char message, uint16_t value) {
   TraceMsg_t msg;
+  uint16_t addr = eepromAddr + sizeof(index) + index * sizeof(TraceMsg_t);
 
-  msg.stamp   = stamp;
+  // If a service entry is about to be overwritten, then keep its wrap-around count: it
+  // applies to the messages that follow it, which are now the oldest ones
+  eepromRead (addr, (uint8_t *)&msg, sizeof(TraceMsg_t));
+  if (msg.message == TRACE_MSG_WRAP) {
+    eepromWrite (eepromAddr + sizeof(index) + bufSize * sizeof(TraceMsg_t), (uint8_t *)&msg.value, sizeof(msg.value));
+  }
+
+  // The timestamp of a service entry is not used: keep the old byte, which saves a write access
+  if (message != TRACE_MSG_WRAP) msg.stamp = stamp;
   msg.message = message;
   msg.value   = value;
 
   // Save the trace message to EEPROM
-  eepromWrite (eepromAddr + sizeof(index) + index * sizeof(TraceMsg_t), (uint8_t *)&msg, sizeof(TraceMsg_t));
+  eepromWrite (addr, (uint8_t *)&msg, sizeof(TraceMsg_t));
 
   index++;
   if (index >= bufSize) index = 0;
-
-  // Save the index to EEPROM
-  eepromWrite (eepromAddr, (uint8_t*)&index, sizeof(index));
 }
 
 
 
 void TraceClass::dump (void) {
   uint16_t i, idx;
-  uint16_t msgWraps = 0;      // Wrap-around count that applies to the current message
-  bool     valid    = false;  // msgWraps is known
+  uint16_t msgWraps;    // Wrap-around count that applies to the current message
+  bool     wrapsKnown;  // False for messages written by an older version of the library
   TraceMsg_t msg;
 
   if (bufSize == 0) return;
+
+  // Wrap-around count of the oldest messages, from their overwritten service entry
+  eepromRead (eepromAddr + sizeof(index) + bufSize * sizeof(TraceMsg_t), (uint8_t *)&msgWraps, sizeof(msgWraps));
+  wrapsKnown = (msgWraps != TRACE_WRAPS_NONE);
 
   // The oldest entry is the next one to be overwritten
   idx = index;
@@ -135,20 +148,20 @@ void TraceClass::dump (void) {
     eepromRead (eepromAddr + sizeof(index) + idx * sizeof(TraceMsg_t), (uint8_t *)&msg, sizeof(TraceMsg_t));
 
     if (msg.message == TRACE_MSG_WRAP) {
-      msgWraps = msg.value;
-      valid    = true;
+      msgWraps   = msg.value;
+      wrapsKnown = true;
     }
     else if (msg.message == TRACE_MSG_EMPTY) {
       // Never written
     }
     else if (msgList == nullptr) {
-      printTime (msgWraps, msg.stamp, valid);
+      printTime (msgWraps, msg.stamp, wrapsKnown);
       Serial.print   (msg.message);
       Serial.print   (' ');
       Serial.println (msg.value, DEC);
     }
     else if ((size_t)msg.message < msgListSize) {
-      printTime (msgWraps, msg.stamp, valid);
+      printTime (msgWraps, msg.stamp, wrapsKnown);
       snprintf(printBuffer, sizeof(printBuffer), msgList[(size_t)msg.message], msg.value);
       Serial.println (printBuffer);
     }
@@ -168,14 +181,17 @@ void TraceClass::dump (void) {
 
 /*
  * Print the time of a message as days, hours, minutes and, depending on the
- * resolution, seconds and tenths of a second. Prints dashes if it is not valid.
+ * resolution, seconds and tenths of a second. If the wrap-around count is not known, then
+ * the days are printed as a dash, followed by the time since the last wrap-around.
  */
-void TraceClass::printTime (uint16_t wraps, uint8_t stamp, bool valid) {
-  uint32_t ticks = ((uint32_t)wraps << 8) | stamp;
+void TraceClass::printTime (uint16_t wraps, uint8_t stamp, bool wrapsKnown) {
+  uint32_t ticks = stamp;
   uint32_t sec;
   uint8_t  tenths = 0;
 
-  if (periodMs < 1000) {
+  if (wrapsKnown) ticks |= (uint32_t)wraps << 8;
+
+  if (periodMs < TRACE_1S) {
     sec    = ticks / (1000 / periodMs);
     tenths = ticks % (1000 / periodMs) * periodMs / 100;
   }
@@ -183,29 +199,25 @@ void TraceClass::printTime (uint16_t wraps, uint8_t stamp, bool valid) {
     sec = ticks * (periodMs / 1000);
   }
 
-  if (valid) {
-    snprintf (printBuffer, sizeof(printBuffer), "%3ud %02u:%02u", (uint16_t)(sec / 86400),
-              (uint16_t)(sec / 3600 % 24), (uint16_t)(sec / 60 % 60));
+  if (wrapsKnown) {
+    snprintf (printBuffer, sizeof(printBuffer), "%3u", (uint16_t)(sec / 86400));
     Serial.print (printBuffer);
   }
   else {
-    Serial.print (F("  -d --:--"));
+    Serial.print (F("  -"));
   }
+
+  snprintf (printBuffer, sizeof(printBuffer), "d %02u:%02u", (uint16_t)(sec / 3600 % 24), (uint16_t)(sec / 60 % 60));
+  Serial.print (printBuffer);
 
   if (periodMs < TRACE_1MIN) {
-    if (valid) {
-      snprintf (printBuffer, sizeof(printBuffer), ":%02u", (uint16_t)(sec % 60));
-      Serial.print (printBuffer);
-    }
-    else {
-      Serial.print (F(":--"));
-    }
+    snprintf (printBuffer, sizeof(printBuffer), ":%02u", (uint16_t)(sec % 60));
+    Serial.print (printBuffer);
   }
 
-  if (periodMs < 1000) {
+  if (periodMs < TRACE_1S) {
     Serial.print ('.');
-    if (valid) Serial.print (tenths, DEC);
-    else       Serial.print ('-');
+    Serial.print (tenths, DEC);
   }
 
   Serial.print (F("  "));
