@@ -52,13 +52,17 @@ void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_
 
 
 void TraceClass::loopHandler (void) {
+  uint32_t elapsed, ticks;
 
   if (!active) return;
 
-  while (millis () - stampTs >= periodMs) {
-    stamp++;
-    if (stamp == 0) wraps++;
-    stampTs += periodMs;
+  elapsed = millis () - stampTs;
+  if (elapsed >= periodMs) {
+    ticks    = elapsed / periodMs;  // More than one if the main loop was blocked
+    stampTs += ticks * periodMs;
+    ticks   += stamp;
+    stamp    = ticks;
+    wraps   += ticks >> 8;
   }
 }
 
@@ -128,13 +132,32 @@ void TraceClass::writeEntry (char message, uint16_t value) {
 
 
 
-void TraceClass::dump (void) {
+/*
+ * Read an entry from the circular buffer
+ * Returns true if it is a message to be printed
+ */
+bool TraceClass::readEntry (uint16_t idx, TraceMsg_t *msg) {
+  eepromRead (eepromAddr + sizeof(index) + idx * sizeof(TraceMsg_t), (uint8_t *)msg, sizeof(TraceMsg_t));
+
+  if (msg->message == TRACE_MSG_WRAP || msg->message == TRACE_MSG_EMPTY) return false;
+  return msgList == nullptr || (size_t)msg->message < msgListSize;
+}
+
+
+
+void TraceClass::dump (uint16_t maxMessages) {
   uint16_t i, idx;
+  uint16_t skip = 0;    // Number of the oldest messages that are not printed
   uint16_t msgWraps;    // Wrap-around count that applies to the current message
   bool     wrapsKnown;  // False for messages written by an older version of the library
   TraceMsg_t msg;
 
   if (bufSize == 0) return;
+
+  for (i = 0; i < bufSize; i++) {
+    if (readEntry (i, &msg)) skip++;
+  }
+  skip = skip > maxMessages ? skip - maxMessages : 0;
 
   // Wrap-around count of the oldest messages, from their overwritten service entry
   eepromRead (eepromAddr + sizeof(index) + bufSize * sizeof(TraceMsg_t), (uint8_t *)&msgWraps, sizeof(msgWraps));
@@ -144,26 +167,26 @@ void TraceClass::dump (void) {
   idx = index;
 
   for (i = 0; i < bufSize; i++) {
-    // Read the trace message from EEPROM
-    eepromRead (eepromAddr + sizeof(index) + idx * sizeof(TraceMsg_t), (uint8_t *)&msg, sizeof(TraceMsg_t));
-
-    if (msg.message == TRACE_MSG_WRAP) {
+    if (readEntry (idx, &msg)) {
+      if (skip > 0) {
+        skip--;
+      }
+      else {
+        printTime (msgWraps, msg.stamp, wrapsKnown);
+        if (msgList == nullptr) {
+          Serial.print   (msg.message);
+          Serial.print   (' ');
+          Serial.println (msg.value, DEC);
+        }
+        else {
+          snprintf(printBuffer, sizeof(printBuffer), msgList[(size_t)msg.message], msg.value);
+          Serial.println (printBuffer);
+        }
+      }
+    }
+    else if (msg.message == TRACE_MSG_WRAP) {
       msgWraps   = msg.value;
       wrapsKnown = true;
-    }
-    else if (msg.message == TRACE_MSG_EMPTY) {
-      // Never written
-    }
-    else if (msgList == nullptr) {
-      printTime (msgWraps, msg.stamp, wrapsKnown);
-      Serial.print   (msg.message);
-      Serial.print   (' ');
-      Serial.println (msg.value, DEC);
-    }
-    else if ((size_t)msg.message < msgListSize) {
-      printTime (msgWraps, msg.stamp, wrapsKnown);
-      snprintf(printBuffer, sizeof(printBuffer), msgList[(size_t)msg.message], msg.value);
-      Serial.println (printBuffer);
     }
     idx++;
     if (idx >= bufSize) idx = 0;

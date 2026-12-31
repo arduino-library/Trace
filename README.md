@@ -24,9 +24,11 @@ Example of a trace dump with `TRACE_1S`:
 ```
   0d 00:00:00  Power on
   0d 02:14:07  Pump on
-  0d 02:17:41  Pump off, current = 1004
+  0d 02:17:41  Pump off, current=1004
   0d 02:31:02  now
 ```
+
+`dump ()` prints all messages, `dump (20)` only the latest 20.
 
 A trace message takes 4 bytes in EEPROM and contains only an 8 bit timestamp, which wraps around after 256 periods. The number of wrap-arounds is stored in a service entry, which occupies the space of one message and is not printed. It is written together with the next message if the count has changed, and with the first message after a power-up or a reset. Nothing is written while there are no messages. When the buffer is full and a service entry is overwritten, its count is kept in a separate EEPROM location behind the buffer, so that the time of the remaining messages is not lost.
 

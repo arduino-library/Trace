@@ -136,13 +136,16 @@ class TraceClass {
      * Every message is printed with the time since power-up or since the last reset,
      * followed by the current time. For messages written by an older version of the library
      * only the time since the last wrap-around is known: the days are printed as a dash.
+     * Parameters:
+     *   maxMessages : print only this number of the latest messages, default: all
      */
-     void dump (void);
+     void dump (uint16_t maxMessages = 0xFFFF);
 
 
 
   private:
     void writeEntry (char message, uint16_t value);
+    bool readEntry (uint16_t idx, TraceMsg_t *msg);
     void printTime (uint16_t wraps, uint8_t stamp, bool wrapsKnown);
     void print2Digits (char prefix, uint8_t value);
     void eepromWrite (uint16_t addr, uint8_t *buf, uint16_t bufSize);

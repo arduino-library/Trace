@@ -101,6 +101,35 @@ TEST (buffer_memory_range) {
 }
 
 
+// dump (n) prints the latest n messages with their time. Service entries, erased entries and
+// messages without a text do not count.
+TEST (buffer_dump_latest) {
+  eraseEeprom ();
+  Device d (TRACE_1S, 20);
+  Serial.out.clear ();
+  d.trace.dump (3);
+  CHECK_STR (Serial.out, "  0d 00:00:00  now\n\n");
+
+  std::string line[10];
+  for (int i = 0; i < 10; i++) {
+    d.run (300000);                       // a service entry before every message
+    d.trace.log (1, i);
+    line[i] = eventStr (d.ms, TRACE_1S, i);
+    if (i == 8) d.trace.log (2);          // not in the message list
+  }
+  const std::string now = timeStr (d.ms, TRACE_1S) + "now\n\n";
+  const int counts[] = { 0, 1, 3, 9, 10, 11, 1000 };
+  for (int n : counts) {
+    // 21 entries in a buffer of 20: message 0 is still there, its service entry is not
+    std::string expected;
+    for (int i = n < 10 ? 10 - n : 0; i < 10; i++) expected += line[i];
+    Serial.out.clear ();
+    d.trace.dump (n);
+    CHECK_STR (Serial.out, expected + now);
+  }
+}
+
+
 static int callbacks;
 static void countCallback (void) { callbacks++; }
 
