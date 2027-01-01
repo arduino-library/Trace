@@ -181,6 +181,12 @@ class TraceClass {
 
 
     /*
+     * Return the name of the trace level: OFF, ERROR, INFO or DEBUG
+     */
+    const __FlashStringHelper *getLevelText (void);
+
+
+    /*
      * Dump the accumulated trace buffer
      * Every message is printed with the time since power-up or since the last reset,
      * followed by the current time. For messages written by an older version of the library

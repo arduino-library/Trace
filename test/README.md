@@ -63,6 +63,7 @@ The exit code is not 0 if a test fails. The tests are built with the address and
 | `level_independent_of_messages` | messages do not change the level, and the level does not change the messages |
 | `level_of_messages` | only messages up to the trace level are written, for all combinations |
 | `level_numbers` | the numbers of the levels, which are stored in EEPROM, and the size of the type |
+| `level_text` | name of every level, and of the default after an invalid value |
 | `level_off_writes_nothing` | a message that is not logged writes nothing, also no service entry, and the time goes on |
 
 ### `test_cost.cpp`: EEPROM bytes written

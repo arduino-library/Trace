@@ -132,6 +132,21 @@ void TraceClass::setLevel (int level) {
 }
 
 
+// No default label, so that a level without a name is a compiler error (requires -Wall)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch"
+const __FlashStringHelper *TraceClass::getLevelText (void) {
+  switch ((TraceLevel_e)level) {
+    case TRACE_OFF:   return F("OFF");
+    case TRACE_ERROR: return F("ERROR");
+    case TRACE_INFO:  return F("INFO");
+    case TRACE_DEBUG: return F("DEBUG");
+  }
+  return F("?");
+}
+#pragma GCC diagnostic pop
+
+
 /*
  * Append an entry to the circular buffer and advance the index, without saving the index
  */

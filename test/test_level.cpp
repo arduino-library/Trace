@@ -160,6 +160,19 @@ TEST (level_numbers) {
 }
 
 
+TEST (level_text) {
+  const char *names[] = { "OFF", "ERROR", "INFO", "DEBUG" };
+  eraseEeprom ();
+  powerUp ();
+  for (int level = 0; level <= TRACE_LEVEL_MAX; level++) {
+    Trace.setLevel (level);
+    CHECK_STR (flashToHost (Trace.getLevelText ()), names[level]);
+  }
+  Trace.setLevel (TRACE_LEVEL_MAX + 1);
+  CHECK_STR (flashToHost (Trace.getLevelText ()), "INFO");
+}
+
+
 // A message that is not logged writes nothing, also no service entry
 TEST (level_off_writes_nothing) {
   eraseEeprom ();

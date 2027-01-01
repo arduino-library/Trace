@@ -55,7 +55,8 @@ Trace.log (TRACE_DEBUG, TRC_PUMP_ON, current);  // with a value
 
 Trace.setLevel (TRACE_DEBUG);
 Trace.setLevel (atoi (argv[1]));                // also as a number, e.g. from a serial command
-Trace.getLevel ();
+Trace.getLevel ();                              // number
+Serial.println (Trace.getLevelText ());         // name: OFF, ERROR, INFO or DEBUG, stored in flash
 ```
 
 * Any other number selects the default, in `setLevel ()` as well as in EEPROM, e.g. if the level has never been set.
