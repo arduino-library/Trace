@@ -57,10 +57,24 @@ struct TraceMsg_t {
 
 
 /*
+ * Trace level, for a message: the lowest level at which it is written
+ */
+enum TraceLevel_e : uint8_t {
+  TRACE_OFF   = 0,  // No messages, only for setLevel ()
+  TRACE_ERROR = 1,  // Only errors
+  TRACE_INFO  = 2,  // Also normal events
+  TRACE_DEBUG = 3   // Also details
+};
+
+#define TRACE_LEVEL_DEFAULT  TRACE_INFO
+#define TRACE_LEVEL_MAX      TRACE_DEBUG
+
+
+/*
  * Timestamp resolution, the values are the period in ms
  * The timestamp and its 16 bit wrap-around count limit the time range
  */
-enum TracePeriod_t : uint32_t {
+enum TracePeriod_e : uint32_t {
   TRACE_100MS = 100,    // Range:  19 days,  printed as 0d 00:00:00.0
   TRACE_1S    = 1000,   // Range: 194 days,  printed as 0d 00:00:00
   TRACE_10S   = 10000,  // Range:   5 years, printed as 0d 00:00:00
@@ -80,7 +94,7 @@ class TraceClass {
      * Prerequisite: Serial.begin() must be called first
      * Parameters:
      *   eepromAddr  : start address in EEPROM
-     *   bufSize     : trace buffer size in messages, occupies 4 * bufSize + 4 bytes in EEPROM
+     *   bufSize     : trace buffer size in messages, occupies 4 * bufSize + 5 bytes in EEPROM
      *   period      : timestamp resolution, also selects the printed time format
      *   msgList     : trace message string lookup table
      *   msgListSize : size of the trace message string lookup table
@@ -89,7 +103,7 @@ class TraceClass {
     void initialize (
         uint16_t eepromAddr,
         uint16_t bufSize,
-        TracePeriod_t period,
+        TracePeriod_e period,
         const char **msgList = nullptr,
         const size_t msgListSize = 0,
         void(*callback)(void) = nullptr
@@ -105,7 +119,7 @@ class TraceClass {
     void initialize (
         uint16_t eepromAddr,
         uint16_t bufSize,
-        TracePeriod_t period,
+        TracePeriod_e period,
         const __FlashStringHelper *(*msgText)(uint8_t message),
         void(*callback)(void) = nullptr
         );
@@ -136,15 +150,35 @@ class TraceClass {
 
 
     /*
-     * Write a new trace message to EEPROM
+     * Write a new trace message to EEPROM, if the trace level is at least the given level
      * If the timestamp has wrapped around since the previous message, or if this is the
      * first message after a power-up or a reset, then a service entry with the
      * wrap-around count is written first. Nothing is written without a message.
      * Parameters:
+     *   level   : TRACE_ERROR, TRACE_INFO or TRACE_DEBUG
      *   message : user-readable ascii character identifying the trace message
      *   value   : integer value
      */
-    void log (char message, uint16_t value = 0);
+    void log (TraceLevel_e level, char message, uint16_t value = 0);
+
+
+    /*
+     * Set the trace level
+     * It is stored in EEPROM, which is only written if the level changes.
+     * Call it after initialize ()
+     * Parameters:
+     *   level : TraceLevel_e or its number, any other value selects TRACE_LEVEL_DEFAULT
+     *           int, so that the result of atoi () is checked before it is reduced to
+     *           8 bits: 256 would become 0 and disable the trace
+     */
+    void setLevel (int level);
+
+
+    /*
+     * Return the trace level, TRACE_LEVEL_DEFAULT if there is no valid level in EEPROM
+     */
+    uint8_t getLevel (void) { return level; }
+
 
     /*
      * Dump the accumulated trace buffer
@@ -159,6 +193,8 @@ class TraceClass {
 
 
   private:
+    uint16_t wrapsAddr (void) { return eepromAddr + sizeof(index) + bufSize * sizeof(TraceMsg_t); }  // Wrap-around count of the oldest messages
+    uint16_t levelAddr (void) { return wrapsAddr () + sizeof(uint16_t); }                            // Trace level
     void writeEntry (char message, uint16_t value);
     bool readEntry (uint16_t idx, TraceMsg_t *msg);
     void printTime (uint16_t wraps, uint8_t stamp, bool wrapsKnown);
@@ -178,13 +214,16 @@ class TraceClass {
     uint16_t wraps       = 0;      // Wrap-around count of the timestamp
     uint16_t loggedWraps = TRACE_WRAPS_NONE;  // Wrap-around count of the last service entry since power-up or reset
     uint8_t  stamp       = 0;
+    uint8_t  level       = TRACE_LEVEL_DEFAULT;
     bool     active      = true;
     char printBuffer[TRACE_PRINTF_BUF_SIZE];
 };
 
 
-
-
+/*
+ * Trace object as a singleton
+ */
+extern TraceClass Trace;
 
 
 

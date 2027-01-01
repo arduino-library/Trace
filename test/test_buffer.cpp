@@ -21,10 +21,10 @@ TEST (buffer_erased_prints_only_the_time) {
 TEST (buffer_messages) {
   eraseEeprom ();
   Device d (TRACE_1S);
-  d.trace.log (0);
-  d.trace.log (1, 0);
-  d.trace.log (1, 65535);
-  d.trace.log (2, 7);                     // not in the message list: not printed
+  d.log (0);
+  d.log (1, 0);
+  d.log (1, 65535);
+  d.log (2, 7);                     // not in the message list: not printed
   CHECK_STR (dump (d.trace),
              "  0d 00:00:00  Power on\n"
              "  0d 00:00:00  Event 0\n"
@@ -36,8 +36,8 @@ TEST (buffer_messages) {
 TEST (buffer_without_message_list) {
   eraseEeprom ();
   Device d (TRACE_1S, 10, nullptr);
-  d.trace.log ('E', 5);
-  d.trace.log ('*');
+  d.log ('E', 5);
+  d.log ('*');
   CHECK_STR (dump (d.trace), "  0d 00:00:00  E 5\n  0d 00:00:00  * 0\n  0d 00:00:00  now\n\n");
 }
 
@@ -61,10 +61,10 @@ TEST (buffer_messages_in_flash) {
   TraceClass t;
   callbacks = 0;
   t.initialize (ADDR, 20, TRACE_1S, flashText, countCallback);
-  t.log (0);
-  t.log (1, 5);                           // no such message: not printed
-  t.log (2, 65535);
-  t.log ((char)200, 7);
+  t.log (TRACE_INFO,0);
+  t.log (TRACE_INFO,1, 5);                           // no such message: not printed
+  t.log (TRACE_INFO,2, 65535);
+  t.log (TRACE_INFO,(char)200, 7);
   const std::string longLine = std::string ("This text is longer than the buffer of the library: 7").substr (0, TRACE_PRINTF_BUF_SIZE - 1);
   CHECK_STR (dump (t),
              "  0d 00:00:00  Power on\n"
@@ -85,7 +85,7 @@ TEST (buffer_messages_in_flash) {
 TEST (buffer_size_zero) {
   eraseEeprom ();
   Device d (TRACE_1S, 0);
-  d.trace.log (0);
+  d.log (0);
   CHECK_STR (dump (d.trace), "");
   CHECK_EQ (EEPROM.writes, 0);
 }
@@ -95,7 +95,7 @@ TEST (buffer_size_zero) {
 TEST (buffer_overflow) {
   eraseEeprom ();
   Device d (TRACE_1S, 5);
-  for (int i = 0; i < 12; i++) d.trace.log (1, i);
+  for (int i = 0; i < 12; i++) d.log (1, i);
   std::string expected;
   for (int i = 7; i < 12; i++) expected += eventStr (0, TRACE_1S, i);
   CHECK_STR (dump (d.trace), expected + "  0d 00:00:00  now\n\n");
@@ -104,8 +104,8 @@ TEST (buffer_overflow) {
 
 TEST (buffer_kept_over_power_up) {
   eraseEeprom ();
-  { Device d (TRACE_1S); d.run (300 * 1000); d.trace.log (1, 1); }
-  { Device d (TRACE_1S); d.run (2000);       d.trace.log (1, 2); }
+  { Device d (TRACE_1S); d.run (300 * 1000); d.log (1, 1); }
+  { Device d (TRACE_1S); d.run (2000);       d.log (1, 2); }
   Device d (TRACE_1S);
   CHECK_STR (dump (d.trace), "  0d 00:05:00  Event 1\n  0d 00:00:02  Event 2\n  0d 00:00:00  now\n\n");
 }
@@ -116,27 +116,27 @@ TEST (buffer_invalid_index) {
   EEPROM.data[ADDR] = 200;                // first invalid value
   EEPROM.data[ADDR + 1] = 0;
   Device d (TRACE_1S);
-  d.trace.log (1, 1);
+  d.log (1, 1);
   CHECK_STR (dump (d.trace), "  0d 00:00:00  Event 1\n  0d 00:00:00  now\n\n");
 }
 
 
-// Only the documented 4 * bufSize + 4 bytes are used
+// Only the documented 4 * bufSize + 5 bytes are used
 TEST (buffer_memory_range) {
   eraseEeprom ();
   memset (EEPROM.data, 0xA5, sizeof EEPROM.data);
-  const uint16_t size = 10, end = ADDR + 4 * size + 4;
+  const uint16_t size = 10, end = ADDR + 4 * size + 5;
   memset (EEPROM.data + ADDR, 0xFF, end - ADDR);
   Device d (TRACE_1S, size);
-  for (int i = 0; i < 100; i++) { d.run (100000); d.trace.log (1, 0x1234); }
+  for (int i = 0; i < 100; i++) { d.run (100000); d.log (1, 0x1234); d.trace.setLevel (2 + i % 2); }
   for (unsigned a = 0; a < sizeof EEPROM.data; a++) {
     if (a < ADDR || a >= end) CHECK_EQ (EEPROM.data[a], 0xA5);
   }
   // the largest buffer that fits
   eraseEeprom ();
   TraceClass t;
-  t.initialize (0, 255, TRACE_1S, msgList, MSG_LIST_SIZE);
-  for (int i = 0; i < 600; i++) t.log (1, i);
+  t.initialize (3, 254, TRACE_1S, msgList, MSG_LIST_SIZE);
+  for (int i = 0; i < 600; i++) t.log (TRACE_INFO,1, i);
   CHECK (dump (t).find ("Event 599\n") != std::string::npos);
 }
 
@@ -153,9 +153,9 @@ TEST (buffer_dump_latest) {
   std::string line[10];
   for (int i = 0; i < 10; i++) {
     d.run (300000);                       // a service entry before every message
-    d.trace.log (1, i);
+    d.log (1, i);
     line[i] = eventStr (d.ms, TRACE_1S, i);
-    if (i == 8) d.trace.log (2);          // not in the message list
+    if (i == 8) d.log (2);          // not in the message list
   }
   const std::string now = timeStr (d.ms, TRACE_1S) + "now\n\n";
   const int counts[] = { 0, 1, 3, 9, 10, 11, 1000 };
@@ -185,11 +185,11 @@ TEST (buffer_dump_callback) {
 TEST (wrap_idle_writes_nothing) {
   eraseEeprom ();
   Device d (TRACE_1S);
-  d.trace.log (0);
+  d.log (0);
   long writes = EEPROM.writes;
   d.run (100 * DAY + 3723000);
   CHECK_EQ (EEPROM.writes, writes);
-  d.trace.log (1, 7);
+  d.log (1, 7);
   CHECK_STR (dump (d.trace), "  0d 00:00:00  Power on\n100d 01:02:03  Event 7\n100d 01:02:03  now\n\n");
 }
 
@@ -197,9 +197,9 @@ TEST (wrap_idle_writes_nothing) {
 // The wrap-around count of the previous session is not used after a power-up
 TEST (wrap_new_session) {
   eraseEeprom ();
-  { Device d (TRACE_1S); d.run (100 * DAY); d.trace.log (1, 1); }
+  { Device d (TRACE_1S); d.run (100 * DAY); d.log (1, 1); }
   Device d (TRACE_1S);
-  d.trace.log (0);
+  d.log (0);
   CHECK_STR (dump (d.trace), "100d 00:00:00  Event 1\n  0d 00:00:00  Power on\n  0d 00:00:00  now\n\n");
 }
 
@@ -211,7 +211,7 @@ TEST (wrap_service_entry_overwritten) {
   d.run (3 * DAY);
   std::string expected;
   for (int i = 0; i < 1000; i++) {
-    d.trace.log (1, i);
+    d.log (1, i);
     if (i >= 800) expected += eventStr (3 * DAY, TRACE_1S, i);
   }
   CHECK_STR (dump (d.trace), expected + "  3d 00:00:00  now\n\n");
@@ -228,7 +228,7 @@ TEST (wrap_old_library_version) {
   memcpy (EEPROM.data + ADDR, old, sizeof old);
   {
     Device d (TRACE_1MIN, 10);
-    d.trace.log (1, 3);
+    d.log (1, 3);
     CHECK_STR (dump (d.trace), "  -d 00:17  Power on\n  -d 00:40  Event 9\n  0d 00:00  Event 3\n  0d 00:00  now\n\n");
   }
   eraseEeprom ();

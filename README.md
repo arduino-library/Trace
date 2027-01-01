@@ -12,7 +12,7 @@ Main features:
 
 The timestamp resolution is selected with the `period` parameter of `initialize ()`, which also selects the printed format:
 
-| `TracePeriod_t` | Resolution | Time range | Printed as |
+| `TracePeriod_e` | Resolution | Time range | Printed as |
 |---|---|---|---|
 | `TRACE_100MS` | 0.1 s | 19 days | `0d 00:02:14.3` |
 | `TRACE_1S` | 1 s | 194 days | `0d 00:02:14` |
@@ -34,9 +34,34 @@ A trace message takes 4 bytes in EEPROM and contains only an 8 bit timestamp, wh
 
 Writing a byte to the EEPROM takes 3.4 ms, during which `log ()` blocks. A message takes up to 5 bytes, a service entry 2 or 3 more; bytes that do not change are skipped. If the power fails during `log ()`, the message being written may be lost and the oldest messages may be corrupted.
 
-EEPROM layout, starting at `eepromAddr`: buffer index (2 bytes), messages (4 bytes each), wrap-around count of the oldest messages (2 bytes).
+EEPROM layout, starting at `eepromAddr`: buffer index (2 bytes), messages (4 bytes each), wrap-around count of the oldest messages (2 bytes), trace level (1 byte).
 
 The message codes `0xFE` and `0xFF` are reserved.
+
+## Trace level
+
+Every message has a level, and `log ()` writes it only if the trace level is at least as high. The library keeps the trace level in EEPROM, so the application does not need to store it:
+
+| `TraceLevel_e` | Number | Messages that are written |
+|---|---|---|
+| `TRACE_OFF` | 0 | none |
+| `TRACE_ERROR` | 1 | only errors |
+| `TRACE_INFO` | 2 | also normal events (default) |
+| `TRACE_DEBUG` | 3 | also details |
+
+```cpp
+Trace.log (TRACE_INFO,  TRC_POWER_ON);
+Trace.log (TRACE_DEBUG, TRC_PUMP_ON, current);  // with a value
+
+Trace.setLevel (TRACE_DEBUG);
+Trace.setLevel (atoi (argv[1]));                // also as a number, e.g. from a serial command
+Trace.getLevel ();
+```
+
+* Any other number selects the default, in `setLevel ()` as well as in EEPROM, e.g. if the level has never been set.
+* Call `setLevel ()` after `initialize ()`.
+* Do not use `TRACE_OFF` as the level of a message: it would always be written.
+* The level is stored behind the buffer: set it again after changing the buffer size or `eepromAddr`, otherwise an old byte is used if it is a valid level, and the trace may be disabled.
 
 ## Message texts in flash
 
@@ -61,28 +86,19 @@ Without a `default` label, the compiler warns if a message of the enum has no te
 
 ## Upgrading
 
-The parameter `periodMs` of `initialize ()` was replaced by `period` of the type `TracePeriod_t`, e.g. `TRACE_1MIN` instead of `60000`. The trace needs 2 more bytes in EEPROM, behind the buffer.
+The parameter `periodMs` of `initialize ()` was replaced by `period` of the type `TracePeriod_e`, e.g. `TRACE_1MIN` instead of `60000`. The trace needs 3 more bytes in EEPROM, behind the buffer: 2 for the wrap-around count and 1 for the trace level.
+
+The library defines the object `Trace`: remove the definition `TraceClass Trace;` from the application, otherwise the linker reports a multiple definition.
+
+`log ()` has the level as a new first parameter: `log (TRACE_INFO, 'E', 1)` instead of `log ('E', 1)`. The compiler reports calls without a level.
+
+An application that has its own trace level can replace it by `setLevel ()` and `getLevel ()`. The level starts at `TRACE_INFO`, a level stored by the application is not taken over.
 
 Messages written by an older version of the library remain readable. Only their 8 bit timestamp is known, but not the number of wrap-arounds: the time since the last wrap-around is printed, with a dash for the days, e.g. `-d 00:40`. This requires that the 2 bytes behind the buffer have never been used (`0xFFFF`). If they have, then the old messages are printed with a wrong time until they are overwritten; new messages are not affected.
 
 ## Tests
 
-```sh
-make -C test                  # build and run all tests on the host
-make -C test FILTER=wrap      # only the tests whose name contains "wrap"
-make -C test TRACE_DIR=<dir>  # test another version of Trace.cpp and Trace.h
-```
-
-The tests compile the unmodified `Trace.cpp` against small replacements of the Arduino core and the EEPROM library (`test/stub`). They need only a C++11 compiler and take a few seconds. A new behaviour or a bug fix gets a test that fails without it.
-
-| File | Checks |
-|---|---|
-| `test_time.cpp` | time format and range of every resolution, start, stop, reset, blocked loop, rollover of `millis ()` |
-| `test_buffer.cpp` | messages, buffer overflow, power-up, memory range, service entries, messages of older library versions |
-| `test_cost.cpp` | number of EEPROM bytes written per message |
-| `test_random.cpp` | random sequences compared with a model, power losses during a write |
-
-The Arduino IDE compiles all files below the `src` folder of a sketch: the test sources are therefore empty if `ARDUINO` is defined.
+`make -C test` builds and runs the unit tests on the host. See [test/README.md](test/README.md) for the options and a description of all tests.
 
 ## Usage
 

@@ -29,8 +29,9 @@ std::string eventStr (uint64_t ms, uint32_t period, unsigned value);  // expecte
 struct Device {
   TraceClass trace;
   uint64_t   ms;                     // time since power-up or reset
-  Device (TracePeriod_t period, uint16_t bufSize = 200, const char **list = msgList);
+  Device (TracePeriod_e period, uint16_t bufSize = 200, const char **list = msgList);
   void run (uint64_t ms);            // time passes, with a loop pass at least every 1000 s
+  void log (char message, uint16_t value = 0) { trace.log (TRACE_INFO, message, value); }
 };
 
 #endif // __HELPERS_H

@@ -30,11 +30,18 @@
 #include <assert.h>
 
 
+TraceClass Trace;
 
 
-void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_t period, const char **msgList, const size_t msgListSize, void(*callback)(void)) {
 
-  assert (eepromAddr + sizeof(this->index) + sizeof(TraceMsg_t) * bufSize + sizeof(uint16_t) <= EEPROM.length());
+void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_e period, const char **msgList, const size_t msgListSize, void(*callback)(void)) {
+
+  // The trace data must fit into the EEPROM. It occupies 4 * bufSize + 5 bytes from eepromAddr on:
+  //   buffer index                               : 2 bytes
+  //   messages                                   : 4 bytes each, bufSize messages
+  //   wrap-around count of the oldest messages   : 2 bytes
+  //   trace level                                : 1 byte
+  assert (eepromAddr + sizeof(this->index) + sizeof(TraceMsg_t) * bufSize + sizeof(uint16_t) + sizeof(this->level) <= EEPROM.length());
 
   this->eepromAddr  = eepromAddr;
   this->bufSize     = bufSize;
@@ -49,10 +56,15 @@ void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_
 
   if (this->index >= bufSize) this->index = 0;
 
+  // Read the trace level from EEPROM
+  eepromRead (levelAddr (), &this->level, sizeof(this->level));
+
+  if (this->level > TRACE_LEVEL_MAX) this->level = TRACE_LEVEL_DEFAULT;
+
 }
 
 
-void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_t period, const __FlashStringHelper *(*msgText)(uint8_t), void(*callback)(void)) {
+void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_e period, const __FlashStringHelper *(*msgText)(uint8_t), void(*callback)(void)) {
   initialize (eepromAddr, bufSize, period, nullptr, 0, callback);
   this->msgText = msgText;
 }
@@ -94,7 +106,8 @@ void TraceClass::reset (void) {
 }
 
 
-void TraceClass::log (char message, uint16_t value) {
+void TraceClass::log (TraceLevel_e level, char message, uint16_t value) {
+  if (level > this->level) return;
   if (!active) return;
   if (bufSize == 0) return;
 
@@ -111,6 +124,14 @@ void TraceClass::log (char message, uint16_t value) {
 }
 
 
+void TraceClass::setLevel (int level) {
+  if (level < 0 || level > TRACE_LEVEL_MAX) level = TRACE_LEVEL_DEFAULT;
+  this->level = level;
+  if (bufSize == 0) return;  // Not initialized: the address is not known
+  eepromWrite (levelAddr (), &this->level, sizeof(this->level));
+}
+
+
 /*
  * Append an entry to the circular buffer and advance the index, without saving the index
  */
@@ -122,7 +143,7 @@ void TraceClass::writeEntry (char message, uint16_t value) {
   // applies to the messages that follow it, which are now the oldest ones
   eepromRead (addr, (uint8_t *)&msg, sizeof(TraceMsg_t));
   if (msg.message == TRACE_MSG_WRAP) {
-    eepromWrite (eepromAddr + sizeof(index) + bufSize * sizeof(TraceMsg_t), (uint8_t *)&msg.value, sizeof(msg.value));
+    eepromWrite (wrapsAddr (), (uint8_t *)&msg.value, sizeof(msg.value));
   }
 
   // The timestamp of a service entry is not used: keep the old byte, which saves a write access
@@ -168,7 +189,7 @@ void TraceClass::dump (uint16_t maxMessages) {
   skip = skip > maxMessages ? skip - maxMessages : 0;
 
   // Wrap-around count of the oldest messages, from their overwritten service entry
-  eepromRead (eepromAddr + sizeof(index) + bufSize * sizeof(TraceMsg_t), (uint8_t *)&msgWraps, sizeof(msgWraps));
+  eepromRead (wrapsAddr (), (uint8_t *)&msgWraps, sizeof(msgWraps));
   wrapsKnown = (msgWraps != TRACE_WRAPS_NONE);
 
   // The oldest entry is the next one to be overwritten

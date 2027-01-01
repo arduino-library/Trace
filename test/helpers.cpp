@@ -60,7 +60,7 @@ std::string eventStr (uint64_t ms, uint32_t period, unsigned value) {
 /*
  * Power-up
  */
-Device::Device (TracePeriod_t period, uint16_t bufSize, const char **list) : ms (0) {
+Device::Device (TracePeriod_e period, uint16_t bufSize, const char **list) : ms (0) {
   stubMillis = 0;
   trace.initialize (ADDR, bufSize, period, list, list ? MSG_LIST_SIZE : 0);
 }

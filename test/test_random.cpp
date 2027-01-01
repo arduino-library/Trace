@@ -11,7 +11,7 @@
 #include "test.h"
 #include "helpers.h"
 
-static const TracePeriod_t PERIODS[] = { TRACE_100MS, TRACE_1S, TRACE_10S, TRACE_1MIN };
+static const TracePeriod_e PERIODS[] = { TRACE_100MS, TRACE_1S, TRACE_10S, TRACE_1MIN };
 static const unsigned SIZE = 20;     // buffer size
 
 
@@ -22,7 +22,7 @@ static uint64_t randomPause (std::mt19937 &r, uint32_t period) {
 
 
 // Every dump contains exactly the expected messages with the right time
-static void compareWithModel (TracePeriod_t period, unsigned seed) {
+static void compareWithModel (TracePeriod_e period, unsigned seed) {
   struct Entry { bool service; std::string line; };
   std::vector<Entry> model;          // everything written so far
   std::mt19937 r (seed);
@@ -43,7 +43,7 @@ static void compareWithModel (TracePeriod_t period, unsigned seed) {
       lastWraps = wraps;
       uint16_t value = (uint16_t)r ();
       model.push_back ({ false, eventStr (d.ms, period, value) });
-      d.trace.log (1, value);
+      d.log (1, value);
 
       std::string expected;
       size_t oldest = model.size () > SIZE ? model.size () - SIZE : 0;
@@ -62,14 +62,14 @@ static void compareWithModel (TracePeriod_t period, unsigned seed) {
 }
 
 TEST (random_against_model) {
-  for (TracePeriod_t period : PERIODS)
+  for (TracePeriod_e period : PERIODS)
     for (unsigned seed = 1; seed <= 50; seed++) compareWithModel (period, seed);
 }
 
 
 // The power fails at a random write, again and again. The message being written may be lost and
 // the oldest messages may be corrupted, but the last completed message always has its time.
-static void powerLoss (TracePeriod_t period, unsigned seed) {
+static void powerLoss (TracePeriod_e period, unsigned seed) {
   std::vector<std::string> lines;    // line of message number <value>
   std::mt19937 r (seed);
   long completed = -1;
@@ -83,7 +83,7 @@ static void powerLoss (TracePeriod_t period, unsigned seed) {
         for (;;) {
           d.run (randomPause (r, period));
           lines.push_back (eventStr (d.ms, period, lines.size ()));
-          d.trace.log (1, (uint16_t)(lines.size () - 1));
+          d.log (1, (uint16_t)(lines.size () - 1));
           completed = (long)lines.size () - 1;
         }
       }
@@ -101,7 +101,7 @@ static void powerLoss (TracePeriod_t period, unsigned seed) {
 }
 
 TEST (random_power_loss) {
-  for (TracePeriod_t period : PERIODS)
+  for (TracePeriod_e period : PERIODS)
     for (unsigned seed = 1; seed <= 50; seed++) powerLoss (period, seed);
 }
 

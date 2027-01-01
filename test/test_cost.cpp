@@ -12,7 +12,7 @@
 // Bytes written by one log () call
 static long cost (Device &d, uint16_t value) {
   long before = EEPROM.writes;
-  d.trace.log (1, value);
+  d.log (1, value);
   return EEPROM.writes - before;
 }
 
@@ -20,7 +20,7 @@ static long cost (Device &d, uint16_t value) {
 // Fill the buffer of 100 entries with one message per second and no wrap-around at the end
 static void fill (Device &d) {
   d.run (256000);
-  for (int i = 0; i < 100; i++) { d.trace.log (1, 0x0101); d.run (1000); }
+  for (int i = 0; i < 100; i++) { d.log (1, 0x0101); d.run (1000); }
 }
 
 
