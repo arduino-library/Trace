@@ -97,6 +97,21 @@ class TraceClass {
 
 
     /*
+     * Initialize the trace object, with the trace message strings in flash
+     * Parameters, if different from above:
+     *   msgText : function that returns the string of a trace message: F("..."),
+     *             or nullptr if there is no such message, which is then not printed
+     */
+    void initialize (
+        uint16_t eepromAddr,
+        uint16_t bufSize,
+        TracePeriod_t period,
+        const __FlashStringHelper *(*msgText)(uint8_t message),
+        void(*callback)(void) = nullptr
+        );
+
+
+    /*
      * Call this function in the Arduino main loop
      */
     void loopHandler (void);
@@ -151,6 +166,7 @@ class TraceClass {
     void eepromWrite (uint16_t addr, uint8_t *buf, uint16_t bufSize);
     void eepromRead (uint16_t addr, uint8_t *buf, uint16_t bufSize);
     const char **msgList  = nullptr;
+    const __FlashStringHelper *(*msgText)(uint8_t) = nullptr;
     void(*callback)(void) = nullptr;
     uint32_t periodMs    = TRACE_1S;
     uint32_t stampTs     = 0;

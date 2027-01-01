@@ -42,6 +42,46 @@ TEST (buffer_without_message_list) {
 }
 
 
+static int callbacks;
+static void countCallback (void) { callbacks++; }
+
+// Message strings in flash, there is no message 1
+static const __FlashStringHelper *flashText (uint8_t message) {
+  switch (message) {
+    case 0:   return F("Power on");
+    case 2:   return F("Flash %u");
+    case 200: return F("This text is longer than the buffer of the library: %u");
+  }
+  return nullptr;
+}
+
+
+TEST (buffer_messages_in_flash) {
+  eraseEeprom ();
+  TraceClass t;
+  callbacks = 0;
+  t.initialize (ADDR, 20, TRACE_1S, flashText, countCallback);
+  t.log (0);
+  t.log (1, 5);                           // no such message: not printed
+  t.log (2, 65535);
+  t.log ((char)200, 7);
+  const std::string longLine = std::string ("This text is longer than the buffer of the library: 7").substr (0, TRACE_PRINTF_BUF_SIZE - 1);
+  CHECK_STR (dump (t),
+             "  0d 00:00:00  Power on\n"
+             "  0d 00:00:00  Flash 65535\n"
+             "  0d 00:00:00  " + longLine + "\n"
+             "  0d 00:00:00  now\n\n");
+  CHECK_EQ (callbacks, 20);
+  // Messages without a text do not count
+  Serial.out.clear ();
+  t.dump (3);
+  CHECK (Serial.out.find ("Power on") != std::string::npos);
+  // Back to strings in RAM
+  t.initialize (ADDR, 20, TRACE_1S, msgList, MSG_LIST_SIZE);
+  CHECK_STR (dump (t), "  0d 00:00:00  Power on\n  0d 00:00:00  Event 5\n  0d 00:00:00  now\n\n");
+}
+
+
 TEST (buffer_size_zero) {
   eraseEeprom ();
   Device d (TRACE_1S, 0);
@@ -129,9 +169,6 @@ TEST (buffer_dump_latest) {
   }
 }
 
-
-static int callbacks;
-static void countCallback (void) { callbacks++; }
 
 // Called once per buffer entry, e.g. to feed the watchdog during a long dump
 TEST (buffer_dump_callback) {

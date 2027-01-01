@@ -41,6 +41,7 @@ void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_
   this->periodMs    = period;
   this->msgList     = msgList;
   this->msgListSize = msgListSize;
+  this->msgText     = nullptr;
   this->callback    = callback;
 
   // Read the index from EEPROM
@@ -48,6 +49,12 @@ void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_
 
   if (this->index >= bufSize) this->index = 0;
 
+}
+
+
+void TraceClass::initialize (uint16_t eepromAddr, uint16_t bufSize, TracePeriod_t period, const __FlashStringHelper *(*msgText)(uint8_t), void(*callback)(void)) {
+  initialize (eepromAddr, bufSize, period, nullptr, 0, callback);
+  this->msgText = msgText;
 }
 
 
@@ -140,6 +147,7 @@ bool TraceClass::readEntry (uint16_t idx, TraceMsg_t *msg) {
   eepromRead (eepromAddr + sizeof(index) + idx * sizeof(TraceMsg_t), (uint8_t *)msg, sizeof(TraceMsg_t));
 
   if (msg->message == TRACE_MSG_WRAP || msg->message == TRACE_MSG_EMPTY) return false;
+  if (msgText != nullptr) return msgText (msg->message) != nullptr;
   return msgList == nullptr || (size_t)msg->message < msgListSize;
 }
 
@@ -173,7 +181,11 @@ void TraceClass::dump (uint16_t maxMessages) {
       }
       else {
         printTime (msgWraps, msg.stamp, wrapsKnown);
-        if (msgList == nullptr) {
+        if (msgText != nullptr) {
+          snprintf_P(printBuffer, sizeof(printBuffer), reinterpret_cast<const char *>(msgText (msg.message)), msg.value);
+          Serial.println (printBuffer);
+        }
+        else if (msgList == nullptr) {
           Serial.print   (msg.message);
           Serial.print   (' ');
           Serial.println (msg.value, DEC);

@@ -38,6 +38,27 @@ EEPROM layout, starting at `eepromAddr`: buffer index (2 bytes), messages (4 byt
 
 The message codes `0xFE` and `0xFF` are reserved.
 
+## Message texts in flash
+
+The message texts are passed to `initialize ()` either as a table of strings, which occupies RAM, or as a function that returns the text of a message from flash. `F()` does not compile in a global table, but it does in a function:
+
+```cpp
+enum TraceMsg_e { TRC_POWER_ON, TRC_PUMP_ON, TRC_COUNT };
+
+const __FlashStringHelper *traceMsgText (uint8_t message) {
+  switch ((TraceMsg_e)message) {
+    case TRC_POWER_ON: return F("Power on");
+    case TRC_PUMP_ON:  return F("Pump on, current=%u");
+    case TRC_COUNT:    break;
+  }
+  return nullptr;  // No such message: not printed
+}
+
+Trace.initialize (EEPROM_ADDR, BUF_SIZE, TRACE_1S, traceMsgText);
+```
+
+Without a `default` label, the compiler warns if a message of the enum has no text (`-Wall`).
+
 ## Upgrading
 
 The parameter `periodMs` of `initialize ()` was replaced by `period` of the type `TracePeriod_t`, e.g. `TRACE_1MIN` instead of `60000`. The trace needs 2 more bytes in EEPROM, behind the buffer.
